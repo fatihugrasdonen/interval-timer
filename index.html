@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Çalışma / Dinlenme Zamanlayıcı</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14161a">
+
+<!-- iOS "Ana Ekrana Ekle" desteği -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Interval Timer">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+<style>
+  :root {
+    --bg: #14161a;
+    --card: #1e2127;
+    --border: #2c3038;
+    --text: #f2f3f5;
+    --text-muted: #9a9fa8;
+    --accent: #4d8cf0;
+    --success: #3fbf7f;
+    --btn-bg: #262a32;
+    --btn-hover: #31363f;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    padding-top: max(24px, env(safe-area-inset-top));
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+    min-height: 100vh;
+  }
+  .card {
+    width: 100%;
+    max-width: 420px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 32px 24px 28px;
+    text-align: center;
+  }
+  .phase {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  .phase.rest { color: var(--success); }
+  .time {
+    font-size: 64px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    margin: 4px 0;
+  }
+  .round {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-top: 6px;
+  }
+  .hint {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 6px;
+    min-height: 16px;
+  }
+  .buttons {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 24px;
+    flex-wrap: wrap;
+  }
+  button {
+    background: var(--btn-bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 500;
+    padding: 14px 18px;
+    border-radius: 10px;
+    cursor: pointer;
+    -webkit-appearance: none;
+  }
+  button:active { transform: scale(0.97); }
+  #startPauseBtn {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    min-width: 120px;
+  }
+  .sliders {
+    margin-top: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    text-align: left;
+  }
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .slider-row label {
+    font-size: 13px;
+    color: var(--text-muted);
+    min-width: 70px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+    height: 28px;
+  }
+  .slider-row .out {
+    font-size: 13px;
+    font-weight: 600;
+    min-width: 40px;
+    text-align: right;
+  }
+  .footnote {
+    margin-top: 22px;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="phase" id="phase-label">ÇALIŞMA</div>
+  <div class="time" id="time-display">03:00</div>
+  <div class="round" id="round-label">Tur 1</div>
+  <div class="hint" id="sound-hint">Ses için Başlat'a bas</div>
+
+  <div class="buttons">
+    <button id="startPauseBtn">Başlat</button>
+    <button id="resetBtn">Sıfırla</button>
+    <button id="testSoundBtn">Sesi test et</button>
+  </div>
+
+  <div class="sliders">
+    <div class="slider-row">
+      <label for="workSlider">Çalışma</label>
+      <input type="range" id="workSlider" min="10" max="600" step="5" value="180">
+      <span class="out" id="workOut">3:00</span>
+    </div>
+    <div class="slider-row">
+      <label for="restSlider">Dinlenme</label>
+      <input type="range" id="restSlider" min="5" max="300" step="5" value="60">
+      <span class="out" id="restOut">1:00</span>
+    </div>
+  </div>
+
+  <div class="footnote" id="footnote">
+    Ana ekrana ekledikten sonra tam ekran, uygulama gibi açılır. Çalışırken ekranın kapanmasını önlemeye çalışır; yine de en güvenilir sonuç için ekranı kapatmadan tutman önerilir.
+  </div>
+</div>
+
+<script>
+(function(){
+  let workDur = 180, restDur = 60;
+  let remaining = workDur;
+  let isWork = true;
+  let running = false;
+  let round = 1;
+  let tickHandle = null;
+  let audioCtx = null;
+  let wakeLock = null;
+  const originalTitle = document.title;
+
+  const timeDisplay = document.getElementById('time-display');
+  const phaseLabel = document.getElementById('phase-label');
+  const roundLabel = document.getElementById('round-label');
+  const soundHint = document.getElementById('sound-hint');
+  const startPauseBtn = document.getElementById('startPauseBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const testSoundBtn = document.getElementById('testSoundBtn');
+  const workSlider = document.getElementById('workSlider');
+  const restSlider = document.getElementById('restSlider');
+  const workOut = document.getElementById('workOut');
+  const restOut = document.getElementById('restOut');
+
+  function fmt(sec){
+    const m = Math.floor(sec/60);
+    const s = sec%60;
+    return m + ':' + String(s).padStart(2,'0');
+  }
+  function fmt2(sec){
+    const m = Math.floor(sec/60);
+    const s = sec%60;
+    return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+  }
+
+  function render(){
+    timeDisplay.textContent = fmt2(remaining);
+    phaseLabel.textContent = isWork ? 'ÇALIŞMA' : 'DİNLENME';
+    phaseLabel.className = 'phase' + (isWork ? '' : ' rest');
+    roundLabel.textContent = 'Tur ' + round;
+    document.title = fmt2(remaining) + ' · ' + (isWork ? 'Çalışma' : 'Dinlenme');
+  }
+
+  function ensureAudio(){
+    if(!audioCtx){
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if(audioCtx.state === 'suspended'){
+      audioCtx.resume();
+    }
+    soundHint.style.display = 'none';
+  }
+
+  function tone(freq, startOffset, dur, vol){
+    if(!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const t0 = audioCtx.currentTime + startOffset;
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.05);
+  }
+
+  function countdownTick(){ tone(1000, 0, 0.12, 0.2); }
+  function toRestSound(){ tone(880, 0, 0.18, 0.25); tone(660, 0.2, 0.35, 0.25); }
+  function toWorkSound(){ tone(660, 0, 0.12, 0.28); tone(880, 0.15, 0.12, 0.28); tone(1100, 0.3, 0.25, 0.28); }
+
+  async function requestWakeLock(){
+    try {
+      if ('wakeLock' in navigator) {
+        wakeLock = await navigator.wakeLock.request('screen');
+      }
+    } catch(e) { /* not supported or denied, ignore */ }
+  }
+  function releaseWakeLock(){
+    if (wakeLock) { wakeLock.release().catch(()=>{}); wakeLock = null; }
+  }
+  document.addEventListener('visibilitychange', function(){
+    if (running && document.visibilityState === 'visible') {
+      requestWakeLock();
+    }
+  });
+
+  function tick(){
+    remaining--;
+    if(remaining > 0 && remaining <= 3){ countdownTick(); }
+    if(remaining <= 0){
+      if(isWork){
+        isWork = false;
+        remaining = restDur;
+        toRestSound();
+      } else {
+        isWork = true;
+        round++;
+        remaining = workDur;
+        toWorkSound();
+      }
+    }
+    render();
+  }
+
+  function start(){
+    ensureAudio();
+    requestWakeLock();
+    running = true;
+    startPauseBtn.textContent = 'Durdur';
+    tickHandle = setInterval(tick, 1000);
+  }
+  function pause(){
+    running = false;
+    startPauseBtn.textContent = 'Devam';
+    clearInterval(tickHandle);
+    releaseWakeLock();
+  }
+  function reset(){
+    pause();
+    isWork = true;
+    round = 1;
+    remaining = workDur;
+    startPauseBtn.textContent = 'Başlat';
+    document.title = originalTitle;
+    render();
+  }
+
+  startPauseBtn.addEventListener('click', function(){
+    if(running){ pause(); } else { start(); }
+  });
+  resetBtn.addEventListener('click', reset);
+  testSoundBtn.addEventListener('click', function(){
+    ensureAudio();
+    toWorkSound();
+  });
+
+  workSlider.addEventListener('input', function(){
+    workDur = parseInt(workSlider.value, 10);
+    workOut.textContent = fmt(workDur);
+    if(!running && isWork){ remaining = workDur; render(); }
+  });
+  restSlider.addEventListener('input', function(){
+    restDur = parseInt(restSlider.value, 10);
+    restOut.textContent = fmt(restDur);
+    if(!running && !isWork){ remaining = restDur; render(); }
+  });
+
+  render();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function(){
+      navigator.serviceWorker.register('service-worker.js').catch(function(){ /* ignore if unsupported (e.g. local file) */ });
+    });
+  }
+})();
+</script>
+
+</body>
+</html>
